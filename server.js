@@ -7,7 +7,7 @@ const jwt = require("jsonwebtoken");
 const multer = require("multer");
 const fs = require("fs");
 const path = require("path");
-const { InputFile } = require('node-appwrite/file');
+const { InputFile } = require("node-appwrite/file");
 // Appwrite SDK
 const {
   Client,
@@ -16,8 +16,7 @@ const {
   ID,
   Query,
   Permission,
-  Role
-
+  Role,
 } = require("node-appwrite");
 
 /* ================= ENV ================= */
@@ -40,6 +39,7 @@ if (!APPWRITE_ENDPOINT || !APPWRITE_PROJECT || !APPWRITE_API_KEY) {
 const client = new Client()
   .setEndpoint(APPWRITE_ENDPOINT)
   .setProject(APPWRITE_PROJECT)
+  .setKey(APPWRITE_API_KEY);
 
 const databases = new Databases(client);
 const storage = new Storage(client);
@@ -53,7 +53,10 @@ app.use(express.json({ limit: "15mb" }));
 app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 
 /* ================= MULTER ================= */
-const uploadsDir = path.join(__dirname, "uploads");
+const uploadsDir = process.env.VERCEL
+  ? "/tmp/uploads"
+  : path.join(__dirname, "uploads");
+
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
 const upload = multer({
@@ -69,7 +72,8 @@ const upload = multer({
 const requireAuth = (req, res, next) => {
   try {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
-    if (!token) return res.status(401).json({ success: false, error: "No token" });
+    if (!token)
+      return res.status(401).json({ success: false, error: "No token" });
     req.user = jwt.verify(token, JWT_SECRET);
     next();
   } catch {
@@ -86,16 +90,14 @@ async function uploadOneToAppwrite(filePath, fileName) {
   console.log("Readable:", fs.statSync(filePath).isFile());
   const buffer = fs.readFileSync(filePath);
 
-  
-const nodeFile = InputFile.fromPath(filePath, fileName);
+  const nodeFile = InputFile.fromPath(filePath, fileName);
 
   try {
     const uploaded = await storage.createFile({
-     bucketId: BUCKET_ID,
-      fileId:ID.unique(),
-     file: nodeFile}
-
-    );
+      bucketId: BUCKET_ID,
+      fileId: ID.unique(),
+      file: nodeFile,
+    });
 
     return {
       id: uploaded.$id,
@@ -160,28 +162,28 @@ app.get("/api/cars/:id", async (req, res) => {
 });
 
 app.post("/api/cars", requireAuth, async (req, res) => {
-      const { images, ...safeData } = req.body;
+  const { images, ...safeData } = req.body;
 
   const doc = await databases.createDocument({
-   databaseId: DATABASE_ID,
-   collectionId: COLLECTION_ID,
-    documentId:ID.unique(),
-    data:safeData,
-    permissions:[Permission.read(Role.any())]}
-  );
+    databaseId: DATABASE_ID,
+    collectionId: COLLECTION_ID,
+    documentId: ID.unique(),
+    data: safeData,
+    permissions: [Permission.read(Role.any())],
+  });
   res.json({ success: true, data: doc });
 });
 
 app.put("/api/cars/:id", requireAuth, async (req, res) => {
-  
-    const { images, ...safeData } = req.body;
+  const { images, ...safeData } = req.body;
 
   const doc = await databases.updateDocument({
-     databaseId: DATABASE_ID,
-   collectionId: COLLECTION_ID,
+    databaseId: DATABASE_ID,
+    collectionId: COLLECTION_ID,
     documentId: req.params.id,
-    data:safeData})
-  
+    data: safeData,
+  });
+
   res.json({ success: true, data: doc });
 });
 
@@ -191,18 +193,26 @@ app.delete("/api/cars/:id", requireAuth, async (req, res) => {
 });
 
 /* ================= UPLOAD ================= */
-app.post("/api/upload", requireAuth, upload.single("image"), async (req, res) => {
-  if (!req.file) return res.status(400).json({ success: false });
-  console.log("req", req.file);
+app.post(
+  "/api/upload",
+  requireAuth,
+  upload.single("image"),
+  async (req, res) => {
+    if (!req.file) return res.status(400).json({ success: false });
+    console.log("req", req.file);
 
-  try {
-    const upl = await uploadOneToAppwrite(req.file.path, req.file.originalname);
+    try {
+      const upl = await uploadOneToAppwrite(
+        req.file.path,
+        req.file.originalname
+      );
 
-    res.json({ success: true, imageUrl: upl.url, id: upl.id });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+      res.json({ success: true, imageUrl: upl.url, id: upl.id });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
   }
-});
+);
 
 app.post(
   "/api/upload-multiple",
@@ -217,38 +227,41 @@ app.post(
 
     for (const f of req.files) {
       try {
-
         const upl = await uploadOneToAppwrite(f.path, f.originalname);
 
         results.push({ success: true, url: upl.url, id: upl.id });
-
       } catch (e) {
-        results.push({ success: false, name: f.originalname, error: e.message });
+        results.push({
+          success: false,
+          name: f.originalname,
+          error: e.message,
+        });
       }
     }
 
     res.json({
       success: true,
       total: results.length,
-      successful: results.filter(r => r.success).length,
-      failed: results.filter(r => !r.success).length,
+      successful: results.filter((r) => r.success).length,
+      failed: results.filter((r) => !r.success).length,
       files: results,
     });
   }
 );
 
 /* ================= SAFETY ================= */
-process.on("uncaughtException", err =>
-  console.error("❌ Uncaught:", err)
-);
-process.on("unhandledRejection", err =>
-  console.error("❌ Unhandled:", err)
-);
+process.on("uncaughtException", (err) => console.error("❌ Uncaught:", err));
+process.on("unhandledRejection", (err) => console.error("❌ Unhandled:", err));
 
-/* ================= START ================= */
-app.listen(PORT, () => {
-  console.log("=================================");
-  console.log("🚗 SML Car Rental API RUNNING");
-  console.log(`🌐 http://localhost:${PORT}`);
-  console.log("=================================");
-});
+/* ================= EXPORT (Vercel) ================= */
+module.exports = app;
+
+/* ================= START (Local only) ================= */
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log("=================================");
+    console.log("🚗 SML Car Rental API RUNNING");
+    console.log(`🌐 http://localhost:${PORT}`);
+    console.log("=================================");
+  });
+}
