@@ -162,27 +162,25 @@ app.get("/api/cars/:id", async (req, res) => {
 });
 
 app.post("/api/cars", requireAuth, async (req, res) => {
-  const { images, ...safeData } = req.body;
-
   const doc = await databases.createDocument({
     databaseId: DATABASE_ID,
     collectionId: COLLECTION_ID,
     documentId: ID.unique(),
-    data: safeData,
+    data: req.body,          // ✅ STORE IMAGES ARRAY
     permissions: [Permission.read(Role.any())],
   });
+
   res.json({ success: true, data: doc });
 });
 
 app.put("/api/cars/:id", requireAuth, async (req, res) => {
-  const { images, ...safeData } = req.body;
-
   const doc = await databases.updateDocument({
     databaseId: DATABASE_ID,
     collectionId: COLLECTION_ID,
     documentId: req.params.id,
-    data: safeData,
+    data: req.body,          // ✅ STORE IMAGES ARRAY
   });
+
 
   res.json({ success: true, data: doc });
 });
